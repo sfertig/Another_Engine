@@ -32,7 +32,7 @@ class SubScreen:
         abs_pos = self.get_absolute_pos()
         return pygame.Rect((abs_pos.x + rect.x, abs_pos.y + rect.y), rect.size)
 
-    def render(self, cam: Vector2D = Vector2D(0, 0)):
+    def render(self, screen=None, cam: Vector2D = Vector2D(0, 0)):
         self._screen.blit(self.screen, (self.pos - cam).to_int())
 
 def clamp(value, _min, _max):

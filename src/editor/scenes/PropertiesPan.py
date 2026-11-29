@@ -144,7 +144,7 @@ class InputSlice:
         self.screen = self.sub.screen
         self.name = Text(45, name+":", "white", Vector2D(3, 25), "midleft")
         self._name = name
-        if _type in Types:
+        if _type in Types and value != "None":
             self.value = Types[_type](self.sub, _type, value)
         else: self.value = Undefined(self.sub, _type, value)
         self.default = value

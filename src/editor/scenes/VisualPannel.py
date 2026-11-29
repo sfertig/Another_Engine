@@ -24,6 +24,7 @@ class VisualPannel:
 
         self.zoom = 4.0
         self.display = SubScreen(x, y, w, h, "black", pan.screen, pan.sub) # <- sub that displays to ui
+        self._rect = pygame.Rect(0, 0, w, h)
         dw, dh = self.display.screen.get_size()
         self.screen = pygame.Surface((int(dw / self.zoom), int(dh / self.zoom)))
         self.cam = Vector2D(0, 0)
@@ -98,7 +99,7 @@ class VisualPannel:
                 self.click_pos = curr_pos
 
     def handle_zoom(self):
-        if Net.scroll != 0.0:
+        if Net.scroll != 0.0 and self._rect.collidepoint(self.display.local_mouse_pos().to_int()):
             self.zoom = clamp(self.zoom-Net.scroll/10, self.minZoom, self.maxZoom)
             dw, dh = self.display.screen.get_size()
             self.screen = pygame.Surface((int(dw / self.zoom), int(dh / self.zoom)))
@@ -161,7 +162,55 @@ def import_class_from_path(file_path: str, class_name: str):
     # 5. Retrieve and return the class from the module
     return getattr(module, class_name)
 
-def run_construct(imported_cls, construct_str: str):
+
+def run_construct(imported_cls, construct_str: str, context: dict = None):
+    context = context or {}
+    # Add safe constructors you want to allow in the editor
+    allowed_calls = {
+        "Vector2D": Vector2D,
+        "Color": Color,
+        "Rect": Rect,
+    }
+
+    try:
+        tree = ast.parse(construct_str, mode="eval").body
+        if not isinstance(tree, ast.Call):
+            raise ValueError("Not a valid constructor call")
+
+        def eval_arg(node):
+            # 1. Handle allowed constructor calls like Vector2D(32, 0) or Color(255, 0, 0)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                func_name = node.func.id
+                if func_name in allowed_calls:
+                    call_args = [eval_arg(a) for a in node.args]
+                    call_kwargs = {kw.arg: eval_arg(kw.value) for kw in node.keywords}
+                    return allowed_calls[func_name](*call_args, **call_kwargs)
+
+            # 2. Handle variable names passed in context (e.g., 'c')
+            if isinstance(node, ast.Name) and node.id in context:
+                return context[node.id]
+
+            # 3. Handle attribute access on objects in context (e.g., 'c.color')
+            if isinstance(node, ast.Attribute):
+                base_obj = eval_arg(node.value)
+                return getattr(base_obj, node.attr)
+
+            # 4. Fallback to standard literals (numbers, strings, tuples, lists)
+            return ast.literal_eval(node)
+
+        args = [eval_arg(arg) for arg in tree.args]
+        kwargs = {kw.arg: eval_arg(kw.value) for kw in tree.keywords}
+        return imported_cls(*args, **kwargs)
+
+    except Exception as e:
+        print(
+            "[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown"
+        )
+        print(e)
+        return None
+
+
+"""def run_construct(imported_cls, construct_str: str):
     try:
         tree = ast.parse(construct_str, mode="eval").body
         if not isinstance(tree, ast.Call):
@@ -179,20 +228,6 @@ def run_construct(imported_cls, construct_str: str):
     except Exception as e:
         print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
         print(e)
-        return None
-
-
-"""def run_construct(imported_cls, construct_str: str):
-    # Extracts "player" from 'player(100, 100, "green")'
-    call_name = construct_str.split("(", 1)[0].strip()    
-    # Maps that exact name to your imported class and executes it
-    try:
-        return eval(construct_str, {"__builtins__": {}}, {call_name: imported_cls})
-    except Exception as e:
-        print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
-        print(e)
         return None"""
-
-
 
 
