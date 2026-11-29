@@ -45,9 +45,7 @@ class VisualPannel:
 
     def gen(self):
         #print(self._objs)
-        for obj in self.objs:
-            try: obj.destroy()
-            except: pass
+        py.Game.clear_all_objs()
         self.objs.clear()
         builds = os.listdir(Project.path+"_buildcache_/")
         for k, v in self._objs.items():
@@ -66,7 +64,10 @@ class VisualPannel:
             else:                
                 cls = import_class_from_path(Project.path+"_buildcache_/"+_type+".py", _type)
                 obj = run_construct(cls, construct)
-            if obj is not None: self.objs.append(obj)
+            if obj is not None: 
+                self.objs.append(obj)
+                py.Game.objects.append(obj)
+        py.Game._UpRenQ_()
             
 
     def handle_dragging(self):
@@ -113,8 +114,10 @@ class VisualPannel:
         #self.display.clear()
         self.screen.fill("black")
         self.grid.render(self.screen, self.cam)
-        for obj in self.objs:
-            if obj is not None: obj.render(self.screen, self.cam)
+        """for obj in self.objs:
+            if obj is not None: obj.render(self.screen, self.cam)"""
+        for obj in py.Game.render_queue:
+            obj.render(self.screen, self.cam)
         self.display.screen.blit(pygame.transform.scale(self.screen, self.display.dim.to_int()))
         self.display.render()
 
@@ -167,7 +170,7 @@ def run_construct(imported_cls, construct_str: str):
     try:
         return eval(construct_str, {"__builtins__": {}}, {call_name: imported_cls})
     except:
-        print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
+        #print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
         return None
 
 

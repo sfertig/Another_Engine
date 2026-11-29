@@ -8,6 +8,7 @@ import PyScene as py
 
 from ...Net import Net, _project
 from ...utils import *
+from .AgrInputs import *
 
 Project: _project = None
 
@@ -28,26 +29,45 @@ class Properties:
         self.args: list[InputSlice] = []
         y = 5
         for name, v in match.items():
-            self.args.append(self.pan.add_object(InputSlice(y, name, v[0], v[1], self.pan)))
-            y += self.args[-1].sub.dim.y+5
+            obj = InputSlice(y, name, v[0], v[1], self.pan)
+            self.args.append(obj)
+            if obj.value.show:
+                self.pan.add_object(obj)
+                y += self.args[-1].sub.dim.y+5
         self.match = match
+        for k, v in self.match.items():
+            print(f"{k} - {v}")
 
     def get_inputs(self):
         custom = not hasattr(py, self._type)
+        source = self.line.strip()
         
-        # 1. Extract values from the constructor call string (e.g., player(16, 16, 32, 32, "yellow"))
-        construct = self.line.split("=")[1].strip() if "=" in self.line else self.line
+        # 1. Extract literal positional and keyword arguments safely using AST
+        pos_values = []
+        kw_values = {}
+        
         try:
-            construct = construct.split("(")[1].replace(")", "")
-            values = [i.strip() for i in construct.split(",") if i.strip()]
-        except IndexError:
-            values = []
+            tree = ast.parse(source)
+            # Grab the expression (handles "self.player = player(...)", "p = player(...)", or "player(...)")
+            stmt = tree.body[0]
+            call_node = stmt.value if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Expr)) else None
 
+            if isinstance(call_node, ast.Call):
+                # Extracts exact substring for positional args: 'Color(0, 0, 200)', '100'
+                pos_values = [ast.get_source_segment(source, arg) for arg in call_node.args]
+                
+                # Extracts exact substring for keyword args including 'name=': 'pos=Vector2D(0, 0)', 'z_index=10'
+                for kw in call_node.keywords:
+                    if kw.arg is not None:  # Ignores **kwargs unpacking
+                        kw_values[kw.arg] = ast.get_source_segment(source, kw)
+        except (SyntaxError, IndexError):
+            pass
+
+        # 2. Retrieve parameter names and types (Unchanged)
         names = []
         types = {}
 
         if custom:
-            # Custom object: parse __init__ signature via AST from stored code lines
             code_content = "\n".join(Project.objects[self._type].get("code", []))
             try:
                 tree = ast.parse(code_content)
@@ -58,7 +78,6 @@ class Properties:
                             if arg_name == "self":
                                 continue
                             names.append(arg_name)
-                            
                             if arg.annotation:
                                 try:
                                     types[arg_name] = ast.unparse(arg.annotation)
@@ -69,32 +88,28 @@ class Properties:
                         break
             except SyntaxError:
                 pass
-                
         else:
-            # PyScene object: use inspect module on compiled class
             obj = getattr(py, self._type)
             sig = inspect.signature(obj.__init__)
             for name, param in sig.parameters.items():
                 if name == "self":
                     continue
                 names.append(name)
-                
                 if param.annotation != inspect.Parameter.empty:
                     ann = param.annotation
-                    if hasattr(ann, "__name__"):
-                        types[name] = ann.__name__
-                    else:
-                        types[name] = str(ann)
+                    types[name] = ann.__name__ if hasattr(ann, "__name__") else str(ann)
                 else:
                     types[name] = "undefined"
 
-        # 2. Only map names that have a corresponding value defined in the construct string
+        # 3. Map both positional and keyword arguments to parameter names
         match = {}
         for idx, name in enumerate(names):
-            if idx < len(values) and values[idx]:  # Checks that the value exists and isn't empty
-                val = values[idx]
-                t_str = types.get(name, "undefined")
-                match[name] = [val, t_str]
+            t_str = types.get(name, "undefined")
+            
+            if idx < len(pos_values):
+                match[name] = [pos_values[idx], t_str]
+            elif name in kw_values:
+                match[name] = [kw_values[name], t_str]
 
         return match
 
@@ -104,18 +119,20 @@ class Properties:
             line += str(arg.get_value())+", "
         if len(self.args)>0: line = line[:-2]
         line += ")"
+        print(f"saved line: {line}")
         Project.scenes[self.name]["code"][self.num] = line
         Project.scenes[self.name]["dirty"] = True
         Project.scenes[self.name]["changed"] = True
 
     def update(self):
         for arg in self.args:
-            arg.update()
+            if arg.value.show: arg.update()
         #test / debug
         for i in self.args:
             if i.get_value() != self.match[i._name][0]:
                 self.set_line()
                 Project.RLD_VIS = True
+                self.match[i._name][0] = i.get_value() #stop repeat loops
                 break
 
     def render(self, screen):
@@ -132,9 +149,9 @@ class InputSlice:
         else: self.value = Undefined(self.sub, _type, value)
         self.default = value
         
-    def get_value(self):
+    def get_value(self):        
         if type(self.value) != Undefined: 
-            return self.value.get_value()
+            return self.value.get_value() if self.value.get_value() is not None else self.default
         else: return self.default
 
     def update(self):
@@ -145,75 +162,4 @@ class InputSlice:
         self.name.render(self.screen)
         self.value.render()
         self.sub.render()
-
-
-#region Inputs
-class Input:
-    def __init__(self, sub, _type, value):
-        w = sub.dim.x//1.5-5
-        self.sub = SubScreen(sub.dim.x-w, 2, w, sub.dim.y-4, "black", sub.screen, sub)
-        self.height = self.sub.dim.y
-        self.screen = self.sub.screen
-        self.value = value
-        self._type = _type
-    def get_value(self): pass
-    def update(self): pass
-    def render(self): pass
-
-class IntInput(Input): 
-    def __init__(self, sub, _type, value):
-        super().__init__(sub, _type, value)
-        self.input = TextInput(btn(0, 0, self.sub.dim.x, self.sub.dim.y, "black", str(value), "white", self.height-5, "white", -1, 2, True, sub=self.sub))
-
-    def get_value(self): return int(self.input.btn.text.text)
-
-    def update(self):
-        self.input.update()
-        self.input.btn.text.set_text(format_int(self.input.btn.text.text))
-
-    def render(self):
-        self.sub.clear()
-        self.input.render(self.screen)
-        self.sub.render()
-
-class vector2dInput(Input):
-    def __init__(self, sub, _type, value):
-        super().__init__(sub, _type, value)
-        self.x = TextInput(btn(0, 0, self.sub.dim.x//2-5, self.sub.dim.y, "black", str(value[0]), "white", self.height-5, "white", -1, 2, True, sub=self.sub))
-        self.y = TextInput(btn(self.sub.dim.x//2+5, 0, self.sub.dim.x//2-5, self.sub.dim.y, "black", str(value[1]), "white", self.height-5, "white", -1, 2, True, sub=self.sub))
-        self.sub.color = [29, 34, 41]
-
-    def update(self):
-        self.x.update()
-        self.y.update()
-        self.x.btn.text.set_text(format_int(self.x.btn.text.text))
-        self.y.btn.text.set_text(format_int(self.y.btn.text.text))
-
-    def render(self):
-        self.sub.clear()
-        self.x.render(self.screen)
-        self.y.render(self.screen)
-        self.sub.render()
-
-class Undefined(Input):
-    def __init__(self, sub, _type, value):
-        super().__init__(sub, _type, value)
-        self.text = Text(self.height-5, "undefined", "white", Vector2D(self.sub.dim.x//2, self.sub.dim.y//2))
-
-    def render(self):
-        self.sub.clear()
-        self.text.render(self.screen)
-        self.sub.render()
-
-
-Types: dict[str, any] = {
-    "int": IntInput,
-    "Vector2D": vector2dInput,
-
-}
-
-#region formats
-def format_int(text: str) -> str:
-    digits = "".join(char for char in text if char.isdigit() or char=="-")
-    return digits.lstrip("0") or "0"
 

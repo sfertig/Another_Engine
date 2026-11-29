@@ -69,6 +69,8 @@ class SceneTab(Tab):
                 self.code.cursorIndex = len(i)
                 self.code.set_cursor_pos()
                 self.code.code[self.code.cursory].set_active(True)
+                self.vis.objs.create = None
+                self.vis.objs.creating = False
 
 
     def _render(self):

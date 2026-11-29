@@ -26,7 +26,11 @@ class ObjectsPannel:
         self.creating = False
         self.create: NewObj = None
 
+
     def gen(self, _objs):
+        self.pan.remove_object(self.create)
+        self.creating = False
+        self.create: NewObj = None
         for obj in self.objs:
             self.pan.remove_object(obj)
         self.objs.clear()
