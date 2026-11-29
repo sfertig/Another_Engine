@@ -119,7 +119,7 @@ class Properties:
             line += str(arg.get_value())+", "
         if len(self.args)>0: line = line[:-2]
         line += ")"
-        print(f"saved line: {line}")
+        #print(f"saved line: {line}")
         Project.scenes[self.name]["code"][self.num] = line
         Project.scenes[self.name]["dirty"] = True
         Project.scenes[self.name]["changed"] = True

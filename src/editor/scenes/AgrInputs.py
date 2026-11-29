@@ -57,17 +57,19 @@ class StringInput(Input):
 
 class VectorInput(Input):
     def __init__(self, sub, _type, value):
-        super().__init__(sub, _type, value, None)
+        super().__init__(sub, _type, value, Vector2D)
+        if not self.show: return
         #set value
         self.value = [
-            str(format_int(self.value.split(",")[0])),
+            str(format_int(self.value.split(",")[0].split("(")[1])),
             str(format_int(self.value.split(",")[1]))
         ]
         self.x = self.pan.add_object(TextInput(btn(0, 0, self.width//2-5, self.pan.dim.y, "black", self.value[0], "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
         self.y = self.pan.add_object(TextInput(btn(self.width//2+5, 0, self.width//2-5, self.pan.dim.y, "black", self.value[1], "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
 
     def get_value(self):
-        return f"{self.title}Vector2D({self.value[0]}, {self.value[1]})"
+        if not self.show: return None
+        else: return f"{self.title}Vector2D({self.value[0]}, {self.value[1]})"
 
     def update(self):
         self.x.update()
@@ -86,12 +88,24 @@ class Undefined(Input):
     def get_value(self): return None
 
 
-def is_type(text: str, _type: type | tuple[type, ...]) -> bool:
+def is_type(text: str, target_type: type) -> bool:
     try:
-        value = ast.literal_eval(text)
-        return isinstance(value, _type)
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        # Parse the expression without executing it
+        tree = ast.parse(text.strip(), mode="eval").body
+        
+        # Ensure it's a function/class call matching the class name
+        if isinstance(tree, ast.Call) and isinstance(tree.func, ast.Name):
+            if tree.func.id == target_type.__name__:
+                # Ensure all arguments inside the parentheses are safe literals
+                args = [ast.literal_eval(arg) for arg in tree.args]
+                kwargs = {kw.arg: ast.literal_eval(kw.value) for kw in tree.keywords}
+                
+                # Attempt to instantiate to verify argument count/types match
+                instance = target_type(*args, **kwargs)
+                return isinstance(instance, target_type)
+    except Exception:
         return False
+    return False
 
 def format_int(text: str) -> str:
     digits = "".join(char for char in text if char.isdigit() or char=="-")

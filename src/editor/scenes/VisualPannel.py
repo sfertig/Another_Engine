@@ -161,17 +161,37 @@ def import_class_from_path(file_path: str, class_name: str):
     # 5. Retrieve and return the class from the module
     return getattr(module, class_name)
 
-import ast
-
 def run_construct(imported_cls, construct_str: str):
+    try:
+        tree = ast.parse(construct_str, mode="eval").body
+        if not isinstance(tree, ast.Call):
+            raise ValueError("Not a valid constructor call")
+
+        def eval_arg(node):
+            # Support Vector2D(x, y) calls inside arguments
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Vector2D":
+                return Vector2D(*(eval_arg(a) for a in node.args))
+            return ast.literal_eval(node)
+
+        args = [eval_arg(arg) for arg in tree.args]
+        kwargs = {kw.arg: eval_arg(kw.value) for kw in tree.keywords}
+        return imported_cls(*args, **kwargs)
+    except Exception as e:
+        print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
+        print(e)
+        return None
+
+
+"""def run_construct(imported_cls, construct_str: str):
     # Extracts "player" from 'player(100, 100, "green")'
     call_name = construct_str.split("(", 1)[0].strip()    
     # Maps that exact name to your imported class and executes it
     try:
         return eval(construct_str, {"__builtins__": {}}, {call_name: imported_cls})
-    except:
-        #print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
-        return None
+    except Exception as e:
+        print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
+        print(e)
+        return None"""
 
 
 
