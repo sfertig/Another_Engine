@@ -10,7 +10,8 @@ class Input:
     def __init__(self, sub, _type: str, value: str, format):
         w = sub.dim.x//1.5-5
         self.pan = Pannel(sub.dim.x-w, 2, w, sub.dim.y-4, "black", displaySurface=sub.screen, parent=sub)
-        self.height = self.pan.sub.dim.y
+        self.height = self.pan.dim.y
+        self.width = self.pan.dim.x
         self.screen = self.pan.screen
         self.title = ""
         self.value = value
@@ -41,6 +42,42 @@ class IntInput(Input):
         self.input.update()
         self.input.btn.text.set_text(format_int(self.input.btn.text.text))
         self.value = self.input.btn.text.text
+
+class StringInput(Input):
+    def __init__(self, sub, _type, value):
+        super().__init__(sub, _type, value, str)
+        self.value = self.value.removeprefix('"').removesuffix('"')
+        self.value = self.value.removeprefix("'").removesuffix("'")
+        self.input = self.pan.add_object(TextInput(btn(0, 0, self.pan.dim.x, self.pan.dim.y, "black", str(self.value), "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
+    def update(self):
+        self.input.update()
+        self.value = self.input.btn.text.text
+    def get_value(self):
+        return f"{self.title}\"{self.value}\""
+
+class VectorInput(Input):
+    def __init__(self, sub, _type, value):
+        super().__init__(sub, _type, value, None)
+        #set value
+        self.value = [
+            str(format_int(self.value.split(",")[0])),
+            str(format_int(self.value.split(",")[1]))
+        ]
+        self.x = self.pan.add_object(TextInput(btn(0, 0, self.width//2-5, self.pan.dim.y, "black", self.value[0], "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
+        self.y = self.pan.add_object(TextInput(btn(self.width//2+5, 0, self.width//2-5, self.pan.dim.y, "black", self.value[1], "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
+
+    def get_value(self):
+        return f"{self.title}Vector2D({self.value[0]}, {self.value[1]})"
+
+    def update(self):
+        self.x.update()
+        self.y.update()
+        self.value = [
+            str(format_int(self.x.btn.text.text)),
+            str(format_int(self.y.btn.text.text))
+        ]
+        self.x.btn.text.set_text(self.value[0])
+        self.y.btn.text.set_text(self.value[1])
     
 class Undefined(Input):
     def __init__(self, sub, _type, value):
@@ -61,7 +98,9 @@ def format_int(text: str) -> str:
     return digits.lstrip("0") or "0"
 
 Types: dict[str, any] = {
-    "int": IntInput
+    "int": IntInput,
+    "str": StringInput,
+    "Vector2D": VectorInput
 
 }
 
