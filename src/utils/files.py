@@ -31,10 +31,10 @@ DEFAULTPROJECT = {
     "title": "__pyscene_default__"
   },
   "include_splashscreen": True,
-  "main_scene": "",
+  "main_scene": "main",
   "dirty": True,
   "changed": True,
-  "lastOpen": []
+  "lastOpen": ["main"]
 }
 
 DEFAULTSCENE = {
@@ -47,7 +47,7 @@ DEFAULTSCENE = {
         "from PyScene import *",
         "import pygame",
         "",
-        "class __name__(GameObj)",
+        "class __name__(Scene)",
         "    def __init__(self):",
         "        super().__init__(\"__name__\")",
         "",

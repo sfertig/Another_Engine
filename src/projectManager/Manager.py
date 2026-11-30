@@ -94,6 +94,13 @@ class TopBar:
                 json.dump(data, f, indent=4)
             with open(p+"build.py", "w") as f:
                 f.write("")
+            #main / default scene
+            data = copy.deepcopy(DEFAULTSCENE)
+            data["name"] = "main"
+            data["code"][3] = "class main(Scene):"
+            data["code"][5] = "        super().__init__('main')"
+            with open(p+"scenes/main.json", "w") as f:
+                json.dump(data, f, indent=4)
 
 
 class ProjectList:

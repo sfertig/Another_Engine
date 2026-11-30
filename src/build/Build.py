@@ -95,9 +95,6 @@ class BuildProject:
             self.write.line(f"{data['main_scene']}()", 1)
         else: self.write.line("print('No start scene defined')#-no main scene-", 1)
 
-        #region DEBUG / Test
-        self.write.line("test()")
-
         self.write.line("Game.Run(True)", 1)
 
     def writeFile(self):

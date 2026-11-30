@@ -29,15 +29,20 @@ class Input:
             self.title = v.split("=")[0]+"="
             self.value = v.split("=")[1]
         else: self.value = v
+    def eval(self):
         #determin
         if self.format is not None:
-            if not is_type(self.value, self.format): self.show = False
+            if not is_type(self.value, self.format): 
+                print(f"value: {self.value} not type: {self.format} | {type(self.value)}")
+                self.show = False
     def update(self): pass
     def render(self): self.pan.render()
 
 class IntInput(Input):
     def __init__(self, sub, _type, value):
         super().__init__(sub, _type, value, int)
+        #self.value = int(self.value)
+        self.eval()
         self.input = self.pan.add_object(TextInput(btn(0, 0, self.pan.dim.x, self.pan.dim.y, "black", str(self.value), "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
     def update(self):
         self.input.update()
@@ -47,6 +52,7 @@ class IntInput(Input):
 class StringInput(Input):
     def __init__(self, sub, _type, value):
         super().__init__(sub, _type, value, str)
+        self.eval()
         self.value = self.value.removeprefix('"').removesuffix('"')
         self.value = self.value.removeprefix("'").removesuffix("'")
         self.input = self.pan.add_object(TextInput(btn(0, 0, self.pan.dim.x, self.pan.dim.y, "black", str(self.value), "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
@@ -180,22 +186,27 @@ class Undefined(Input):
     def get_value(self): return None
 
 def is_type(text: str, target_type: type) -> bool:
+    cleaned = text.strip()
+    
+    # 1. Try built-in literals first (e.g., "42", "'hello'", "[1, 2]")
     try:
-        # Parse the expression without executing it
-        tree = ast.parse(text.strip(), mode="eval").body
-        
-        # Ensure it's a function/class call matching the class name
+        value = ast.literal_eval(cleaned)
+        return type(value) is target_type
+    except (ValueError, SyntaxError, MemoryError, TypeError):
+        pass
+
+    # 2. Fall back to constructor calls (e.g., "Vector2D(0, 0)", "int(42)")
+    try:
+        tree = ast.parse(cleaned, mode="eval").body
         if isinstance(tree, ast.Call) and isinstance(tree.func, ast.Name):
             if tree.func.id == target_type.__name__:
-                # Ensure all arguments inside the parentheses are safe literals
                 args = [ast.literal_eval(arg) for arg in tree.args]
                 kwargs = {kw.arg: ast.literal_eval(kw.value) for kw in tree.keywords}
-                
-                # Attempt to instantiate to verify argument count/types match
                 instance = target_type(*args, **kwargs)
-                return isinstance(instance, target_type)
+                return type(instance) is target_type
     except Exception:
         return False
+
     return False
 
 def format_int(text: str) -> str:
