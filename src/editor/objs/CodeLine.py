@@ -8,6 +8,7 @@ from ...utils import *
 from .CodeHilighter import CodeHighlighter
 
 Project: _project = None
+SELECTCOLOR = [0, 0, 155]
 
 class CodeLine:
     def __init__(self, y, pan: Pannel, num, name, _type, font, fontSize, project):
@@ -15,22 +16,22 @@ class CodeLine:
         Project = project
 
         self.pos = Vector2D(0, y)
-        self.pan = Pannel(self.pos.x, y, pan.dim.x-self.pos.x, fontSize+4, (18, 19, 20), displaySurface=pan.sub.screen, parent=pan.sub)
+        self.sub = SubScreen(self.pos.x, y, pan.dim.x-self.pos.x, fontSize+4, (18, 19, 20), pan.sub.screen, pan.sub)
         self.num = num
         self.name = name
         self._type = _type
 
-        #test / debug
-        self._num = self.pan.add_object(btn(-50, 0, 100, fontSize+4,(18, 19, 20), str(num), font=font, sub=pan.sub, TextAlign="midleft", textColor=(133, 136, 137)))
+        self._num = btn(-50, 0, 100, fontSize+4,(18, 19, 20), str(num), font=font, sub=pan.sub, TextAlign="midleft", textColor=(133, 136, 137))
         self.btn = btn(self.pos.x, y, pan.dim.x, fontSize+4, "black", sub=pan.sub, toggle=True, toggleSelf=False)
 
         self.fntS = fontSize
-        self.text = self.pan.add_object(Text(font, self.get_line(num-1), "white", Vector2D(55, self.pan.dim.y//2), "midleft"))
+        self.text = Text(font, self.get_line(num-1), "white", Vector2D(55, self.sub.dim.y//2), "midleft")
 
         self.active = False
         self.DIRTY = False
         self.highlighter = CodeHighlighter()
         self.highlight()
+        self.selectRect: pygame.Rect = None
 
     def set_active(self, state):
         self.btn.pressed = state
@@ -38,24 +39,23 @@ class CodeLine:
 
     def chech_active(self):
         self.active = self.btn.update()
-        if self.active: self.pan.sub.color = (36, 37, 38)
-        else: self.pan.sub.color = (18, 19, 20)
+        if self.active: self.sub.color = (36, 37, 38)
+        else: self.sub.color = (18, 19, 20)
 
-    def input(self, index):  # index of the cursor
+    def input(self, index, skip_keys=()):  # index of the cursor
         if Keys.is_held(Keys.control): return index
         text = self.text.text
         for event in Net.events:
             if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_BACKSPACE: 
+                if event.key in skip_keys or event.key == pygame.K_TAB:
+                    continue
+                elif event.key == pygame.K_BACKSPACE: 
                     continue
                     """if index > 0:
                         text = text[:index - 1] + text[index:]
                         index -= 1"""
                 elif event.key in (pygame.K_RETURN, pygame.K_ESCAPE):
                     continue
-                elif event.key == pygame.K_TAB:
-                    text = text[:index] + " "*4 + text[index:]
-                    index += 4
                 else:
                     if event.unicode:  # Prevents non-printable keys (like Shift) from moving the cursor
                         c = event.unicode
@@ -73,17 +73,25 @@ class CodeLine:
         return index
 
 
-    def update(self, index: int):
+    def update(self, index: int, skip_keys=()):
         #self.DIRTY = False
         self.chech_active()
         if not self.active: return
 
-        self.i = self.input(index)
+        self.i = self.input(index, skip_keys)
         #self.set_line()
 
 
     def render(self, screen):
-        self.pan.render()
+        self.sub.clear()
+
+        if self.selectRect is not None:
+            pygame.draw.rect(self.sub.screen, SELECTCOLOR, self.selectRect)
+
+        self._num.render(self.sub.screen)
+        self.text.render(self.sub.screen)
+        
+        self.sub.render()
 
     def set_text(self, text):
         self.text.set_text(text)
@@ -91,9 +99,8 @@ class CodeLine:
         #self.set_line()
 
     def set_y(self, y):
-        self.pan.pos.y = y
+        self.sub.pos.y = y
         self.pos.y = y
-        self.pan.sub.pos.y = y
         self.btn.set_y(y)
 
     def set_num(self, num):
