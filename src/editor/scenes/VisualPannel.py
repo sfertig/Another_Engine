@@ -1,11 +1,11 @@
 import pygame
 import os
-import importlib.util
 import importlib
-import math
 from pathlib import Path
-import sys
+
 import ast
+import inspect
+import textwrap
 
 from PyScene import Vector2D
 
@@ -13,10 +13,16 @@ from ...Net import Net, _project
 from ...utils import *
 
 import PyScene as py 
-from PyScene import *
-
 
 Project: _project = None
+findPos = {"pos": ["Vector2D"], "x": ["float", "int"], "y": ["float", "int"], "position": ["Vector2D"]}
+findDim = { #name, shorthand key for width, height, or both
+            "width": "w",
+            "height": "h",
+            "size": "b",
+            "dim": "b",
+            "rect": "b"
+            }
 
 class VisualPannel:
     def __init__(self, x, y, w, h, objs, pan: Pannel, project, name):
@@ -26,15 +32,14 @@ class VisualPannel:
         self.zoom = 4.0
         self.display = SubScreen(x, y, w, h, "black", pan.screen, pan.sub) # <- sub that displays to ui
         self._rect = pygame.Rect(0, 0, w, h)
-        self._resize_screen()
         self.cam = Vector2D(0, 0)
         #test objs
-        py.Game.init(w, h, "none", _no_dir=True, _screenCam=False)
-        py.Game.ui_screen = pygame.Surface((Project.project["window"]["width"], Project.project["window"]["height"]), pygame.SRCALPHA)
+        py.Game.init(Project.project["window"]["width"], Project.project["window"]["height"], "none", _no_dir=True, _screenCam=False)
+        self.screen = py.Game.screen
         self._objs: dict = objs
         self.name = name
         self.objs: list[py.GameObj] = []
-        self.grid = Grid(16)
+        self.grid = Grid(self.screen, 16)
 
         #mouse stuff
         self.click_pos = Vector2D(0, 0)
@@ -43,14 +48,8 @@ class VisualPannel:
         self.maxZoom = 8.0
         self.DefaultZoom = self.zoom
 
-        #self.gen()
-
-    def _resize_screen(self):
-        dw, dh = self.display.screen.get_size()
-        self.screen = pygame.Surface((
-            max(1, math.ceil(dw / self.zoom)),
-            max(1, math.ceil(dh / self.zoom)),
-        ))
+        #obj selection / cool stuff!
+        self.selected_obj = None
 
     def gen(self):
         #print(self._objs)
@@ -59,7 +58,6 @@ class VisualPannel:
         builds = os.listdir(Project.path+"scenes/") + os.listdir(Project.path+"objects/")
         for k, v in self._objs.items():
             line: str = Project.scenes[self.name]["code"][v[1]-1]
-            #print(line, v)
             #determine if file is built
             name, _type = k, v[0]
             if _type+".py" not in builds and not hasattr(py, _type):
@@ -84,7 +82,6 @@ class VisualPannel:
             self.cam = Vector2D(0, 0)
             self.down = False
             self.zoom = self.DefaultZoom
-            self._resize_screen()
             return
         mouse_down = pygame.mouse.get_pressed()[0]
         curr_pos = self.display.local_mouse_pos()
@@ -113,108 +110,126 @@ class VisualPannel:
             if self.zoom != old_zoom:
                 self.cam.x += mouse_pos.x / old_zoom - mouse_pos.x / self.zoom
                 self.cam.y += mouse_pos.y / old_zoom - mouse_pos.y / self.zoom
-                self._resize_screen()
 
     def update(self):
         if Project.RLD_VIS:
             Project.RLD_VIS = False
             self.gen()
+        self.debug_obj_clicked()
         self.handle_dragging()
         self.handle_zoom()
 
     def render(self, screen):
         #self.display.clear()
-        self.screen.fill("blue")
+        self.screen.blit(self.grid.screen, (0, 0))
         py.Game.ui_screen.fill((0, 0, 0, 0))
         self.display.clear()
-        self.grid.render(self.screen, self.cam)
         for obj in py.Game.render_queue:
             obj.render(self.screen)
         offset = (-round(self.cam.x * self.zoom), -round(self.cam.y * self.zoom))
+        #pygame.draw.circle(self.screen, "yellow", (self.display.local_mouse_pos()-self.cam).to_int(), 5) #test
         self.display.screen.blit(pygame.transform.scale_by(self.screen, self.zoom), offset)
         self.display.screen.blit(pygame.transform.scale_by(py.Game.ui_screen, self.zoom), offset)
         self.display.render()
 
-class Grid:
-    def __init__(self, size: int = 16):
-        self.size = size
+    #region obj stuff
+    def debug_obj_clicked(self):
+        if not Net.click: return
+        mouse_pos = self.display.local_mouse_pos()
+        mpos = Vector2D(
+            mouse_pos.x / self.zoom + self.cam.x,
+            mouse_pos.y / self.zoom + self.cam.y,
+        )
+        print(mpos.to_int())
+        for obj in reversed(py.Game.render_queue):
+            obj: py.GameObj
+            args = self._has_position(obj)
+            dim = self._get_dimensions(obj)
+            if len(args) > 0 and obj.visible and dim != (0, 0):
+                rect = pygame.Rect(obj.pos.to_int(), dim)
+                if rect.collidepoint(mpos.x, mpos.y):
+                    print(f"Object has position args {args} and dimensions {dim}")
 
-    def render(self, screen, cam: Vector2D):
+    def _has_position(self, obj) -> list[tuple[str, str]]:
+        # Grab only __init__ (or fallback to the whole class if __init__ isn't defined)
+        target_obj = getattr(obj.__class__, "__init__", obj.__class__)
+        try:
+            source = inspect.getsource(target_obj)
+        except (OSError, TypeError):
+            return []
+
+        tree = ast.parse(textwrap.dedent(source))
+        func_def = tree.body[0]
+        found_vars = []
+
+        # 1. Check __init__ parameters (e.g., def __init__(self, pos: Vector2D))
+        if isinstance(func_def, ast.FunctionDef):
+            for arg in func_def.args.args:
+                if arg.annotation:
+                    ann_str = ast.unparse(arg.annotation)
+                    if arg.arg in findPos and ann_str in findPos[arg.arg]:
+                        found_vars.append((arg.arg, ann_str))
+
+        # 2. Check annotated assignments inside __init__ (e.g., self.pos: Vector2D = ...)
+        for node in ast.walk(func_def):
+            if isinstance(node, ast.AnnAssign):
+                var_name = None
+
+                # Matches `pos: Vector2D = ...`
+                if isinstance(node.target, ast.Name):
+                    var_name = node.target.id
+                # Matches `self.pos: Vector2D = ...`
+                elif (
+                    isinstance(node.target, ast.Attribute)
+                    and isinstance(node.target.value, ast.Name)
+                    and node.target.value.id == "self"
+                ):
+                    var_name = node.target.attr
+
+                if var_name and var_name in findPos:
+                    ann_str = ast.unparse(node.annotation)
+                    if ann_str in findPos[var_name]:
+                        found_vars.append((var_name, ann_str))
+
+        return found_vars
+
+    def _get_dimensions(self, obj) -> tuple[int, int]: #scan for dimension-related attributes in the obj
+        width, height = 0, 0
+        for attr_name in findDim:
+            if hasattr(obj, attr_name):
+                attr_value = getattr(obj, attr_name)
+                if findDim[attr_name] == "w":
+                    width = int(attr_value)
+                elif findDim[attr_name] == "h":
+                    height = int(attr_value)
+                elif findDim[attr_name] == "b":
+                    if isinstance(attr_value, (tuple, list)) and len(attr_value) == 2:
+                        width, height = int(attr_value[0]), int(attr_value[1])
+                    elif isinstance(attr_value, (py.Vector2D)):
+                        width, height = int(attr_value.x), int(attr_value.y)
+                    elif isinstance(attr_value, (pygame.Rect)):
+                        width, height = int(attr_value.width), int(attr_value.height)
+                    elif isinstance(attr_value, (py.Rect)):
+                        width, height = int(attr_value.dim.x), int(attr_value.dim.y)
+                
+
+        return (width, height)
+
+
+
+class Grid:
+    def __init__(self, screen: pygame.Surface, size: int = 16, bg="blue"):
+        self.size = size
+        self.screen = pygame.Surface(screen.get_size())
+        self.screen.fill(bg)
         w, h = screen.get_size()
         color = (50, 50, 50)
 
         # Vertical lines
         for x in range(0, w, self.size):
-            pygame.draw.line(screen, color, (x, 0), (x, h))
+            pygame.draw.line(self.screen, color, (x, 0), (x, h))
 
         # Horizontal lines
         for y in range(0, h, self.size):
-            pygame.draw.line(screen, color, (0, y), (w, y))
-
-def import_class_from_path(file_path: str, class_name: str):
-    # 1. Create a unique module name from the file stem
-    module_name = Path(file_path).stem
-    
-    # 2. Load the module specification and create the module object
-    spec = importlib.util.spec_from_file_location(module_name, file_path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Could not load spec from {file_path}")
-        
-    module = importlib.util.module_from_spec(spec)
-    
-    # 3. Register in sys.modules (helps if the module uses relative imports)
-    sys.modules[module_name] = module
-    
-    # 4. Execute the module to populate its attributes
-    spec.loader.exec_module(module)
-    
-    # 5. Retrieve and return the class from the module
-    return getattr(module, class_name)
-
-
-def run_construct(imported_cls, construct_str: str, context: dict = None):
-    context = context or {}
-    # Add safe constructors you want to allow in the editor
-    allowed_calls = {
-        "Vector2D": Vector2D,
-        "Color": Color,
-        "Rect": Rect,
-    }
-
-    try:
-        tree = ast.parse(construct_str, mode="eval").body
-        if not isinstance(tree, ast.Call):
-            raise ValueError("Not a valid constructor call")
-
-        def eval_arg(node):
-            # 1. Handle allowed constructor calls like Vector2D(32, 0) or Color(255, 0, 0)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                func_name = node.func.id
-                if func_name in allowed_calls:
-                    call_args = [eval_arg(a) for a in node.args]
-                    call_kwargs = {kw.arg: eval_arg(kw.value) for kw in node.keywords}
-                    return allowed_calls[func_name](*call_args, **call_kwargs)
-
-            # 2. Handle variable names passed in context (e.g., 'c')
-            if isinstance(node, ast.Name) and node.id in context:
-                return context[node.id]
-
-            # 3. Handle attribute access on objects in context (e.g., 'c.color')
-            if isinstance(node, ast.Attribute):
-                base_obj = eval_arg(node.value)
-                return getattr(base_obj, node.attr)
-
-            # 4. Fallback to standard literals (numbers, strings, tuples, lists)
-            return ast.literal_eval(node)
-
-        args = [eval_arg(arg) for arg in tree.args]
-        kwargs = {kw.arg: eval_arg(kw.value) for kw in tree.keywords}
-        return imported_cls(*args, **kwargs)
-
-    except Exception as e:
-        print(
-            "[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown"
-        )
-        print(e)
-        return None
+            pygame.draw.line(self.screen, color, (0, y), (w, y))
 

@@ -38,9 +38,9 @@ class BuildProject:
             self.write.line(data)
 
     def message(self):
-        self.write.line("########################")
-        self.write.line("#-BUILT FILE, DONT EDIT-#")
-        self.write.line("########################")
+        self.write.line("#################################################")
+        self.write.line("#-BUILT FILE, MANUAL EDITS WILL BE OVERWRITTEN-#")
+        self.write.line("#################################################")
 
     def gen_imports(self):
         self.write.line("from PyScene import *")
