@@ -25,12 +25,10 @@ class TopBar:
         if self.run.update() or Keys.is_pressed(Keys.f5):
             Project.save()
             BuildProject(Project.folder).gen()
-            Project._save_dirty()
             Runner(Project.folder)
         if self.build.update() or Keys.is_pressed(Keys.f6):
             Project.save()
             BuildProject(Project.folder).gen()
-            Project._save_dirty()
 
         if Keys.is_pressed(Keys.f1) or (Keys.is_held(Keys.control) and Keys.is_pressed(Keys.s)): Project.save()
 

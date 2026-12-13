@@ -48,7 +48,7 @@ class VisualPannel:
         #print(self._objs)
         py.Game.clear_all_objs()
         self.objs.clear()
-        builds = os.listdir(Project.path+"_buildcache_/")
+        builds = os.listdir(Project.path+"scenes/") + os.listdir(Project.path+"objects/")
         for k, v in self._objs.items():
             line: str = Project.scenes[self.name]["code"][v[1]-1]
             #print(line, v)
@@ -62,8 +62,8 @@ class VisualPannel:
             construct = line.split("=", 1)[1].strip()
             if hasattr(py, _type):
                 obj = run_construct(getattr(py, _type), construct)
-            else:                
-                cls = import_class_from_path(Project.path+"_buildcache_/"+_type+".py", _type)
+            else:
+                cls = import_class_from_path(Project.path+"objects/"+_type+".py", _type)
                 obj = run_construct(cls, construct)
             if obj is not None: 
                 self.objs.append(obj)
@@ -208,26 +208,4 @@ def run_construct(imported_cls, construct_str: str, context: dict = None):
         )
         print(e)
         return None
-
-
-"""def run_construct(imported_cls, construct_str: str):
-    try:
-        tree = ast.parse(construct_str, mode="eval").body
-        if not isinstance(tree, ast.Call):
-            raise ValueError("Not a valid constructor call")
-
-        def eval_arg(node):
-            # Support Vector2D(x, y) calls inside arguments
-            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Vector2D":
-                return Vector2D(*(eval_arg(a) for a in node.args))
-            return ast.literal_eval(node)
-
-        args = [eval_arg(arg) for arg in tree.args]
-        kwargs = {kw.arg: eval_arg(kw.value) for kw in tree.keywords}
-        return imported_cls(*args, **kwargs)
-    except Exception as e:
-        print("[ERROR] - NOTICE: an error was caught when creating an object, object will not be shown")
-        print(e)
-        return None"""
-
 

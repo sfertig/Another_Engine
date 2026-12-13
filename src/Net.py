@@ -99,48 +99,49 @@ class _project:
         #load scenes
         self.scenes = {}
         for scene in os.listdir(self.path+"scenes/"):
+            if not scene.endswith(".py"): continue
             with open(self.path+"scenes/"+scene, "r") as f:
-                self.scenes[scene.split(".")[0]] = json.load(f)
+                if not scene.endswith(".py"): continue
+                code = f.read()  # read the entire content of the .py file as a string
+                data = copy.deepcopy(DEFAULTSCENE)
+                data["name"] = scene.split(".")[0]
+                data["code"] = code.split("\n")
+                self.scenes[scene.split(".")[0]] = data
+
 
         #objs
         self.objects = {}
         for obj in os.listdir(self.path+"objects/"):
+            if not obj.endswith(".py"): continue
             with open(self.path+"objects/"+obj, "r") as f:
-                self.objects[obj.split(".")[0]] = json.load(f)
-
-    def _save_dirty(self):
-        #print("_save_dirty")
-        self._saveFile(self.project, self.path+"_project.json")
-                
-        for scene, data in self.scenes.items():
-            if data["dirty"]:
-                data["dirty"] = False
-                data["changed"] = True
-                self._saveFile(data, self.path+"scenes/"+scene+".json")
-
-        for obj, data in self.objects.items():
-            if data["dirty"]:
-                data["dirty"] = False
-                data["changed"] = True
-                self._saveFile(data, self.path+"objects/"+obj+".json")
+                if not obj.endswith(".py"): continue
+                code = f.read()  # read the entire content of the .py file as a string
+                data = copy.deepcopy(DEFAULTOBJECT)
+                data["name"] = obj.split(".")[0]
+                data["code"] = code.split("\n")
+                self.objects[obj.split(".")[0]] = data
 
     def save(self):
         self._saveFile(self.project, self.path+"_project.json")
         
         for scene, data in self.scenes.items():
-            self._saveFile(data, self.path+"scenes/"+scene+".json") 
+            self._saveFile(data, self.path+"scenes/"+scene+".py") 
 
         for obj, data in self.objects.items():
-            self._saveFile(data, self.path+"objects/"+obj+".json")
+            self._saveFile(data, self.path+"objects/"+obj+".py")
    
 
     def _saveFile(self, data, path):
         if data["changed"]:
             data["changed"] = False
-            name = path.split("/")[-2].split(".")[0]
+            name = path.split("/")[-1].split(".")[0]
             print(f"Saved {name}")
-            with open(path, "w") as f:
-                json.dump(data, f, indent=4)
+            if path.endswith(".py"):
+                with open(path, "w") as f:
+                    f.write("\n".join(data["code"]))
+            elif path.endswith(".json"):
+                with open(path, "w") as f:
+                    json.dump(data, f, indent=4)
 
     def _updateProject(self): #updates files with new keys
         #if self.project["version"] == Net.VERSION: return
@@ -180,7 +181,6 @@ class _project:
     def new(self, name, _type_):
         data = copy.deepcopy(DEFAULTSCENE) if _type_ == "scene" else copy.deepcopy(DEFAULTOBJECT)
         data["name"] = name
-        data["dirty"] = True
         data["changed"] = True
         parent = "GameObj" if _type_ == "object" else "Scene"
         data["code"][3] = f"class {name}({parent}):"
@@ -188,9 +188,9 @@ class _project:
         if _type_ == "scene":
             data["code"][5] = f"        super().__init__(\"{name}\")"
 
-        path = self.path+_type_+"s/"+name+".json"
+        path = self.path+_type_+"s/"+name+".py"
         with open(path, "w") as f:
-            json.dump(data, f, indent=4)
+            f.write("\n".join(data["code"]))
 
         getattr(self, _type_+"s")[name] = data
         print("[Project] - New "+_type_+" created: "+name)
@@ -204,7 +204,7 @@ class _project:
             self.project["changed"] = True
             print("NOTICE: main scene deleted, configure one in settings")
 
-        path = self.path+_type_+"s/"+name+".json"
+        path = self.path+_type_+"s/"+name+".py"
         os.remove(path)
 
         cPath = self.path+"_buildcache_/"+name+".py"

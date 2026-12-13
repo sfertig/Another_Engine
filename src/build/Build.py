@@ -11,11 +11,10 @@ class BuildProject:
         self.buildFilePath = f"{Net.save_dir}/{folder}/build.py"
         self.projectPath = f"{Net.save_dir}/{folder}/_project.json"
         self.cache_path = f"{Net.save_dir}/{folder}/_buildcache_/"
+        self.prj_path = f"{Net.save_dir}/{folder}/"
         self.folder = folder
 
     def gen(self):
-        #gen cache
-        self.cache_gen()
         #gens main file
         self.message()
         self.gen_imports()
@@ -24,52 +23,19 @@ class BuildProject:
 
         self.gen_entry()
 
-
         self.writeFile()
 
     def add_cache(self):
-        for file in os.listdir(self.cache_path):
+        for file in os.listdir(self.prj_path+"scenes/"):
             if not file.endswith(".py"): continue
-            with open (self.cache_path+file, "r") as f:
+            with open(self.prj_path+"scenes/"+file, "r") as f:
                 data = f.read()
             self.write.line(data)
-
-    def cache_gen(self):
-        #scenes
-        for scene in os.listdir(f"{Net.save_dir}/{self.folder}/scenes/"):
-            with open(f"{Net.save_dir}/{self.folder}/scenes/{scene}", "r") as f:
-                data = json.load(f)
-            self.gen_cache_scene_file(data, scene.split(".")[0])
-        #objs
-        for obj in os.listdir(f"{Net.save_dir}/{self.folder}/objects/"):
-                with open(f"{Net.save_dir}/{self.folder}/objects/{obj}", "r") as f:
-                    data = json.load(f)
-                self.gen_cache_obj_file(data, obj.split(".")[0])
-
-    def gen_cache_scene_file(self, data, name):
-        if not data["dirty"]: return #dont rewrite non changed files
-        line = FileData()
-        path = f"{self.cache_path}{name}.py"
-        #line.line("#THIS IS A BUILD FILE, PLEASE DONT EDIT")
-        for i in data["code"]:
-            #if i.split(" ")[0] in ["import", "from"]: continue
-            if i == "": continue
-            line.line(i)
-
-        line.nl()
-        line.save(path)
-    def gen_cache_obj_file(self, data, name):
-        if not data["dirty"]: return #dont rewrite non changed files
-        line = FileData()
-        path = f"{self.cache_path}{name}.py"
-        #line.line("#THIS IS A BUILD FILE, PLEASE DONT EDIT")
-        for i in data["code"]:
-            #if i.split(" ")[0] in ["import", "from"]: continue
-            if i == "": continue
-            line.line(i)
-
-        line.nl()
-        line.save(path)
+        for file in os.listdir(self.prj_path+"objects/"):
+            if not file.endswith(".py"): continue
+            with open(self.prj_path+"objects/"+file, "r") as f:
+                data = f.read()
+            self.write.line(data)
 
     def message(self):
         self.write.line("########################")

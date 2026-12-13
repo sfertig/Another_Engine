@@ -140,7 +140,6 @@ class CodeLine:
             code.append("")
                     
         obj_data["changed"] = True
-        obj_data["dirty"] = True
         code[target_index] = self.text.text
         self.highlight()
 

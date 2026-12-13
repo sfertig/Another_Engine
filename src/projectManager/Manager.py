@@ -83,7 +83,6 @@ class TopBar:
             os.mkdir(p+"assets")
             os.mkdir(p+"objects")
             os.mkdir(p+"scenes")
-            os.mkdir(p+"_buildcache_")
             #make engine file
             n = name.split(".")[0]
             data = copy.deepcopy(DEFAULTPROJECT)
@@ -99,8 +98,8 @@ class TopBar:
             data["name"] = "main"
             data["code"][3] = "class main(Scene):"
             data["code"][5] = "        super().__init__('main')"
-            with open(p+"scenes/main.json", "w") as f:
-                json.dump(data, f, indent=4)
+            with open(p+"scenes/main.py", "w") as f:
+                f.write("\n".join(data["code"]))
 
 
 class ProjectList:

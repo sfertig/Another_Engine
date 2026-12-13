@@ -1,7 +1,4 @@
 import pygame
-import os
-import sys
-import json
 import ctypes
 
 from PyScene import Vector2D
@@ -35,8 +32,6 @@ def RunEditor(projectName):
     top = TopBar(Project)
     tabs = TabManager(Project)
     open_last_tabs(tabs)
-
-    
 
     print("[Editor] - loaded successfully")
     while True:

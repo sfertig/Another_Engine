@@ -1,5 +1,4 @@
 import pygame
-import os
 from PyScene import Vector2D
 
 from ...Net import Net, _project
@@ -8,6 +7,7 @@ from ...utils import *
 from .CodeLine import CodeLine
 
 Project: _project = None
+PAIRS = {"(": ")", "[": "]", "{": "}", "'": "'", '"': '"'}
 
 class CodePannel:
     def __init__(self, x, y, w, h, name, _type, project, pan: Pannel):
@@ -37,8 +37,6 @@ class CodePannel:
         #key buffers
         self.buf_back = 0
 
-        self.scroll_y = 0
-
         self.gen()
         self.cursorPos = [(55, 2), (55, self.code[-1].sub.dim.y)]
         self.sellecting = False
@@ -46,12 +44,20 @@ class CodePannel:
         self.mstart = (0, 0) #cursorIndex, cursory
 
     def set_cursor_pos(self):
-        #set line pos
-        w = self.code[-1].sub.dim.y
+        height = self.code[-1].sub.dim.y
+        x = 55 + self.fontWidth * self.cursorIndex
+        y = self.cursory * height
         self.cursorPos = [
-            (55+(self.fontWidth*self.cursorIndex), self.cursory*w),
-            (55+(self.fontWidth*self.cursorIndex), (self.cursory*w)+w),
+            (x, y),
+            (x, y + height),
         ]
+
+    def _activate_line(self, row):
+        self.code[self.cursory].set_active(False)
+        self.cursory = row
+        line = self.code[row]
+        line.set_active(True)
+        return line
 
     def update_cursor_vis(self):
         self.cursorTimer.update()
@@ -66,12 +72,10 @@ class CodePannel:
         if bounds is not None and moving and not shift:
             start, end = bounds
             target = start if Keys.is_pressed(Keys.left) or Keys.is_pressed(Keys.up) else end
-            line.set_active(False)
-            self.cursory, self.cursorIndex = target
-            self.code[self.cursory].set_active(True)
+            self._activate_line(target[0])
+            self.cursorIndex = target[1]
             self._clear_selection()
             self._vis()
-            self.set_cursor_pos()
             return
 
         if not self.has_selection and not self.sellecting:
@@ -82,27 +86,21 @@ class CodePannel:
         elif Keys.is_pressed(Keys.down): dir = 1
         else: dir = 0
         if (dir < 0 and index > 0) or (dir > 0 and index < len(self.code) - 1):
-            line.set_active(False)
-            self.code[index + dir].set_active(True)
-            self.cursory = index + dir
-            self.cursorIndex = len(self.code[self.cursory].text.text)
+            line = self._activate_line(index + dir)
+            self.cursorIndex = len(line.text.text)
             self._vis()
         #arrow keys (left / right)
         if Keys.is_pressed(Keys.left): 
             self.cursorIndex -= 1
             if self.cursorIndex < 0 and self.cursory > 0:
-                self.cursory -= 1
-                line.set_active(False)
-                self.code[self.cursory].set_active(True)
-                self.cursorIndex = len(self.code[self.cursory].text.text)
+                line = self._activate_line(self.cursory - 1)
+                self.cursorIndex = len(line.text.text)
                 self._vis()
         elif Keys.is_pressed(Keys.right): 
             self.cursorIndex+=1
             if self.cursorIndex > len(self.code[self.cursory].text.text) and self.cursory < len(self.code)-1:
-                self.cursory+=1
+                line = self._activate_line(self.cursory + 1)
                 self.cursorIndex = 0
-                line.set_active(False)
-                self.code[self.cursory].set_active(True)
                 self._vis()
 
         if shift:
@@ -112,10 +110,10 @@ class CodePannel:
             self.mstart = (self.cursorIndex, self.cursory)
 
     def _update_cursor(self, i):
-        if i is None: 
+        if i is None:
             self.cursorVis = False
             return
-        else: self.cursory = i
+        self.cursory = i
         line: CodeLine = self.code[i]
         if Net.mouse_down:
             self._vis()
@@ -126,10 +124,7 @@ class CodePannel:
             #set y
             y = self.pan.sub.local_mouse_pos().y//self.code[-1].sub.dim.y
             if y != self.cursory and y in range(len(self.code)-1):
-                self.cursory = y
-                line.set_active(False)
-                line = self.code[y]
-                line.set_active(True)
+                line = self._activate_line(y)
                 i = y
 
         self.update_cursor_vis()
@@ -139,6 +134,28 @@ class CodePannel:
     def _vis(self):
         self.cursorVis = True
         self.cursorTimer.start()
+
+    def _refresh_cursor(self):
+        self._vis()
+        self.set_cursor_pos()
+
+    def _reindex_lines(self, start=0):
+        height = self.code[0].sub.dim.y
+        for row, line in enumerate(self.code[start:], start):
+            line.set_num(row + 1)
+            line.set_y(row * height)
+
+    def _change_indent(self, row, shift):
+        line = self.code[row]
+        text = line.text.text
+        if shift:
+            removed = 1 if text.startswith("\t") else min(4, len(text) - len(text.lstrip(" ")))
+            if not removed:
+                return 0
+            line.set_text(text[removed:])
+            return -removed
+        line.set_text("    " + text)
+        return 4
 
     def _selection_bounds(self):
         if not self.has_selection:
@@ -186,12 +203,11 @@ class CodePannel:
 
     def _selected_text(self, bounds):
         start, end = bounds
-        if start[0] == end[0]:
-            return self.code[start[0]].text.text[start[1]:end[1]]
-
-        lines = [self.code[start[0]].text.text[start[1]:]]
-        lines.extend(line.text.text for line in self.code[start[0] + 1:end[0]])
-        lines.append(self.code[end[0]].text.text[:end[1]])
+        lines = [line.text.text for line in self.code[start[0]:end[0] + 1]]
+        lines[0] = lines[0][start[1]:]
+        if len(lines) == 1:
+            return lines[0][:end[1] - start[1]]
+        lines[-1] = lines[-1][:end[1]]
         return "\n".join(lines)
 
     def _replace_range(self, start, end, replacement, cursor_offset):
@@ -236,15 +252,12 @@ class CodePannel:
             self.pan.remove_object(line)
 
         self.code[start_row:end_row + 1] = new_lines
-        for row, line in enumerate(self.code[start_row:], start=start_row):
-            line.set_num(row + 1)
-            line.set_y(row * line_height)
+        self._reindex_lines(start_row)
 
         before_cursor = replacement[:max(0, min(cursor_offset, len(replacement)))]
-        cursor_parts = before_cursor.split("\n")
-        self.cursory = min(start_row + len(cursor_parts) - 1, len(self.code) - 1)
-        self.cursorIndex = len(cursor_parts[-1])
-        if len(cursor_parts) == 1:
+        self.cursory = min(start_row + before_cursor.count("\n"), len(self.code) - 1)
+        self.cursorIndex = len(before_cursor.rsplit("\n", 1)[-1])
+        if "\n" not in before_cursor:
             self.cursorIndex += start_column
         self.cursorIndex = min(self.cursorIndex, len(self.code[self.cursory].text.text))
 
@@ -252,12 +265,10 @@ class CodePannel:
             line.set_active(row == self.cursory)
         self.d = True
         self._clear_selection()
-        self._vis()
-        self.set_cursor_pos()
+        self._refresh_cursor()
 
     def _insert_text(self, text):
-        pairs = {"(": ")", "[": "]", "{": "}", "'": "'", '"': '"'}
-        closing = pairs.get(text)
+        closing = PAIRS.get(text)
         replacement = text + closing if closing else text
         cursor_offset = len(text)
         position = (self.cursory, self.cursorIndex)
@@ -266,24 +277,19 @@ class CodePannel:
     def handle_tab(self, shift=False):
         bounds = self._selection_bounds()
         if bounds is None:
-            line = self.code[self.cursory]
-            text = line.text.text
             if shift:
-                if text.startswith("\t"):
-                    removed = 1
-                else:
-                    removed = min(4, len(text) - len(text.lstrip(" ")))
-                if not removed:
+                delta = self._change_indent(self.cursory, shift)
+                if not delta:
                     return
-                line.set_text(text[removed:])
-                self.cursorIndex = max(0, self.cursorIndex - removed)
+                self.cursorIndex = max(0, self.cursorIndex + delta)
             else:
+                line = self.code[self.cursory]
+                text = line.text.text
                 line.set_text(text[:self.cursorIndex] + "    " + text[self.cursorIndex:])
                 self.cursorIndex += 4
             self.d = True
             self.mstart = (self.cursorIndex, self.cursory)
-            self._vis()
-            self.set_cursor_pos()
+            self._refresh_cursor()
             return
 
         start, end = bounds
@@ -291,19 +297,9 @@ class CodePannel:
         last_row = max(start[0], last_row)
         deltas = {}
         for row in range(start[0], last_row + 1):
-            line = self.code[row]
-            text = line.text.text
-            if shift:
-                if text.startswith("\t"):
-                    removed = 1
-                else:
-                    removed = min(4, len(text) - len(text.lstrip(" ")))
-                if removed:
-                    line.set_text(text[removed:])
-                    deltas[row] = -removed
-            else:
-                line.set_text("    " + text)
-                deltas[row] = 4
+            delta = self._change_indent(row, shift)
+            if delta:
+                deltas[row] = delta
 
         def adjust_endpoint(endpoint):
             column, row = endpoint
@@ -315,22 +311,19 @@ class CodePannel:
         if deltas:
             self.d = True
             self._update_selection_rects()
-            self._vis()
-            self.set_cursor_pos()
+            self._refresh_cursor()
 
     def match_tab(self):
-        if self.cursory == 0: return
+        if self.cursory == 0:
+            return
         line: CodeLine = self.code[self.cursory]
-        line.set_text(line.text.text.strip())
-        before = len(self.code[self.cursory-1].text.text) - len(self.code[self.cursory-1].text.text.lstrip(' '))
-        line.set_text((' '*before)+line.text.text)
-        if self.code[self.cursory-1].text.text.endswith(":"):
-            line.set_text((' '*4)+line.text.text)
+        previous = self.code[self.cursory - 1].text.text
+        indent = 4 if previous.endswith(":") else len(previous) - len(previous.lstrip(" "))
+        line.set_text(" " * indent + line.text.text.strip())
         line.DIRTY = True
         self.d = True
-        self.cursorIndex = len(line.text.text) - len(line.text.text.lstrip(' '))
+        self.cursorIndex = len(line.text.text) - len(line.text.text.lstrip(" "))
         self.mstart = (self.cursorIndex, self.cursory)
-
 
     def handle_enter(self):
         bounds = self._selection_bounds()
@@ -351,17 +344,11 @@ class CodePannel:
 
         # Case 1: Cursor is mid-line -> delete a 'tab' (4 spaces) or one character to the left
         if self.cursorIndex > 0:
-            if self.cursorIndex >= 4 and text[self.cursorIndex - 4:self.cursorIndex] == "    ":
-                new_text = text[:self.cursorIndex - 4] + text[self.cursorIndex:]
-                self.cursorIndex -= 4
-            else:
-                new_text = text[:self.cursorIndex - 1] + text[self.cursorIndex:]
-                self.cursorIndex -= 1
-                
-            line.set_text(new_text)
+            removed = 4 if self.cursorIndex >= 4 and text[self.cursorIndex - 4:self.cursorIndex] == "    " else 1
+            line.set_text(text[:self.cursorIndex - removed] + text[self.cursorIndex:])
+            self.cursorIndex -= removed
             self.mstart = (self.cursorIndex, self.cursory)
-            self.cursorVis = True
-            self.cursorTimer.start()
+            self._refresh_cursor()
             return
 
         # Case 2: Cursor is at start of line (cursorIndex == 0) and not on the first line -> merge up
@@ -369,31 +356,20 @@ class CodePannel:
             prev_line: CodeLine = self.code[self.cursory - 1]
             prev_text = prev_line.text.text
 
-            # 1. Join current line's text onto the end of the previous line
             new_cursor_x = len(prev_text)
             prev_line.set_text(prev_text + text)
             prev_line.set_active(True)
 
-            # 2. Remove the current line from self.code and self.pan
             self.code.pop(self.cursory)
-            if hasattr(self.pan, "remove_object"):
-                self.pan.remove_object(line)
-            elif hasattr(self.pan, "objects") and line in self.pan.objects:
-                self.pan.objects.remove(line)
+            self.pan.remove_object(line)
 
-            # 3. Shift all remaining lines below the merged line up
-            line_height = self.code[0].sub.dim.y
-            for idx, other_line in enumerate(self.code[self.cursory:], start=self.cursory):
-                other_line.set_y(idx * line_height)
-                other_line.set_num(idx + 1)
+            self._reindex_lines(self.cursory)
 
-            # 4. Update cursor position and timer
             self.cursory -= 1
             self.cursorIndex = new_cursor_x
             self.mstart = (self.cursorIndex, self.cursory)
-            self.cursorVis = True
-            self.cursorTimer.start()
             self.d = True
+            self._refresh_cursor()
 
     def gen(self):
         for line in self.code:
@@ -415,11 +391,8 @@ class CodePannel:
 
     def handle_sellect(self):
         if not self.sellecting and pygame.mouse.get_pressed()[0]:
+            self._clear_selection()
             self.sellecting = True
-            self.has_selection = False
-            self.mstart = (self.cursorIndex, self.cursory)
-            for line in self.code:
-                line.selectRect = None
         elif self.sellecting and not pygame.mouse.get_pressed()[0]: self.sellecting = False
         elif self.sellecting:
             self.has_selection = self.mstart != (self.cursorIndex, self.cursory)
@@ -440,15 +413,14 @@ class CodePannel:
                     skip_keys.add(event.key)
 
         active = None
-        for line in self.code:
+        for index, line in enumerate(self.code):
             line.update(self.cursorIndex, skip_keys)
-            if line.active: 
-                active=self.code.index(line)
+            if line.active:
+                active = index
                 self.cursorIndex = line.i
             if line.DIRTY: self.d = True
 
         self._update_cursor(active)
-        pairs = {"(": ")", "[": "]", "{": "}", "'": "'", '"': '"'}
         for event in selected_text_events:
             bounds = self._selection_bounds()
             if bounds is None:
@@ -456,7 +428,7 @@ class CodePannel:
                 continue
 
             selected = self._selected_text(bounds)
-            closing = pairs.get(event.unicode)
+            closing = PAIRS.get(event.unicode)
             replacement = event.unicode + selected + closing if closing else event.unicode
             cursor_offset = len(event.unicode) + len(selected) if closing else len(event.unicode)
             self._replace_range(bounds[0], bounds[1], replacement, cursor_offset)
@@ -488,7 +460,6 @@ class CodePannel:
         self.pan.sub.render()
 
     def update_buffers(self):
-        self.buf_back -= 10*Net.dt
-        if self.buf_back < 0: self.buf_back = 0
+        self.buf_back = max(0, self.buf_back - 10 * Net.dt)
 
 

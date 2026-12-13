@@ -39,9 +39,6 @@ DEFAULTPROJECT = {
 
 DEFAULTSCENE = {
     "name": "__name__",
-    "objects": {},
-    "imports": [],
-    "dirty": True,
     "changed": True,
     "code": [
         "from PyScene import *",
@@ -61,8 +58,6 @@ DEFAULTSCENE = {
 
 DEFAULTOBJECT = {
     "name": "__name__",
-    "imports": [],
-    "dirty": True,
     "changed": True,
     "code": [
         "from PyScene import *",

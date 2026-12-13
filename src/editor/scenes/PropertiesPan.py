@@ -121,7 +121,6 @@ class Properties:
         line += ")"
         #print(f"saved line: {line}")
         Project.scenes[self.name]["code"][self.num] = line
-        Project.scenes[self.name]["dirty"] = True
         Project.scenes[self.name]["changed"] = True
 
     def update(self):
