@@ -2,6 +2,7 @@ import pygame
 import os
 import importlib.util
 import importlib
+import math
 from pathlib import Path
 import sys
 import ast
@@ -25,11 +26,11 @@ class VisualPannel:
         self.zoom = 4.0
         self.display = SubScreen(x, y, w, h, "black", pan.screen, pan.sub) # <- sub that displays to ui
         self._rect = pygame.Rect(0, 0, w, h)
-        dw, dh = self.display.screen.get_size()
-        self.screen = pygame.Surface((int(dw / self.zoom), int(dh / self.zoom)))
+        self._resize_screen()
         self.cam = Vector2D(0, 0)
         #test objs
         py.Game.init(w, h, "none", _no_dir=True, _screenCam=False)
+        py.Game.ui_screen = pygame.Surface((Project.project["window"]["width"], Project.project["window"]["height"]), pygame.SRCALPHA)
         self._objs: dict = objs
         self.name = name
         self.objs: list[py.GameObj] = []
@@ -43,6 +44,13 @@ class VisualPannel:
         self.DefaultZoom = self.zoom
 
         #self.gen()
+
+    def _resize_screen(self):
+        dw, dh = self.display.screen.get_size()
+        self.screen = pygame.Surface((
+            max(1, math.ceil(dw / self.zoom)),
+            max(1, math.ceil(dh / self.zoom)),
+        ))
 
     def gen(self):
         #print(self._objs)
@@ -76,8 +84,7 @@ class VisualPannel:
             self.cam = Vector2D(0, 0)
             self.down = False
             self.zoom = self.DefaultZoom
-            dw, dh = self.display.screen.get_size()
-            self.screen = pygame.Surface((int(dw / self.zoom), int(dh / self.zoom)))
+            self._resize_screen()
             return
         mouse_down = pygame.mouse.get_pressed()[0]
         curr_pos = self.display.local_mouse_pos()
@@ -85,7 +92,7 @@ class VisualPannel:
             self.down = False
             return  # mouse is up
         elif self.down and mouse_down:
-            # Divide by 2 to match self.screen's half-resolution scale
+            # Convert screen-space pointer movement into world-space camera movement.
             delta_x = (curr_pos.x - self.click_pos.x) / self.zoom
             delta_y = (curr_pos.y - self.click_pos.y) / self.zoom
             self.cam.x -= delta_x
@@ -99,10 +106,14 @@ class VisualPannel:
                 self.click_pos = curr_pos
 
     def handle_zoom(self):
-        if Net.scroll != 0.0 and self._rect.collidepoint(self.display.local_mouse_pos().to_int()):
+        mouse_pos = self.display.local_mouse_pos()
+        if Net.scroll != 0.0 and self._rect.collidepoint(mouse_pos.to_int()):
+            old_zoom = self.zoom
             self.zoom = clamp(self.zoom-Net.scroll/10, self.minZoom, self.maxZoom)
-            dw, dh = self.display.screen.get_size()
-            self.screen = pygame.Surface((int(dw / self.zoom), int(dh / self.zoom)))
+            if self.zoom != old_zoom:
+                self.cam.x += mouse_pos.x / old_zoom - mouse_pos.x / self.zoom
+                self.cam.y += mouse_pos.y / old_zoom - mouse_pos.y / self.zoom
+                self._resize_screen()
 
     def update(self):
         if Project.RLD_VIS:
@@ -113,13 +124,15 @@ class VisualPannel:
 
     def render(self, screen):
         #self.display.clear()
-        self.screen.fill("black")
+        self.screen.fill("blue")
+        py.Game.ui_screen.fill((0, 0, 0, 0))
+        self.display.clear()
         self.grid.render(self.screen, self.cam)
-        """for obj in self.objs:
-            if obj is not None: obj.render(self.screen, self.cam)"""
         for obj in py.Game.render_queue:
-            obj.render(self.screen, self.cam)
-        self.display.screen.blit(pygame.transform.scale(self.screen, self.display.dim.to_int()))
+            obj.render(self.screen)
+        offset = (-round(self.cam.x * self.zoom), -round(self.cam.y * self.zoom))
+        self.display.screen.blit(pygame.transform.scale_by(self.screen, self.zoom), offset)
+        self.display.screen.blit(pygame.transform.scale_by(py.Game.ui_screen, self.zoom), offset)
         self.display.render()
 
 class Grid:
@@ -130,16 +143,12 @@ class Grid:
         w, h = screen.get_size()
         color = (50, 50, 50)
 
-        # Calculate the screen-space offset for the first visible lines
-        offset_x = -(cam.x % self.size)
-        offset_y = -(cam.y % self.size)
-
         # Vertical lines
-        for x in range(int(offset_x), w, self.size):
+        for x in range(0, w, self.size):
             pygame.draw.line(screen, color, (x, 0), (x, h))
 
         # Horizontal lines
-        for y in range(int(offset_y), h, self.size):
+        for y in range(0, h, self.size):
             pygame.draw.line(screen, color, (0, y), (w, y))
 
 def import_class_from_path(file_path: str, class_name: str):

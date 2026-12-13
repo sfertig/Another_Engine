@@ -70,7 +70,7 @@ DEFAULTOBJECT = {
         "    def update(self):",
         "        pass",
         "",
-        "    def render(self, screen, cam: Vector2D):",
+        "    def render(self, screen):",
         "        pass"
     ]
 }
