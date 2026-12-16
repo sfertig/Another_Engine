@@ -62,7 +62,11 @@ class VisualSceneEditor:
         self.objs.gen(objs)
 
     def update(self):
-        self.vis.update()
+        if Project.RLD_VIS:
+            Project.RLD_VIS = False
+            self.vis.gen()
+        if self.vis.update():
+            self.gen()
         self.objs.update()
 
     def render(self):

@@ -1,7 +1,5 @@
 import pygame
 import os
-import importlib
-from pathlib import Path
 
 import ast
 import inspect
@@ -11,6 +9,7 @@ from PyScene import Vector2D
 
 from ...Net import Net, _project
 from ...utils import *
+from .PropertiesPan import update_constructor_position
 
 import PyScene as py 
 
@@ -21,7 +20,8 @@ findDim = { #name, shorthand key for width, height, or both
             "height": "h",
             "size": "b",
             "dim": "b",
-            "rect": "b"
+            "rect": "b",
+            "radius": "b",
             }
 
 class VisualPannel:
@@ -40,6 +40,7 @@ class VisualPannel:
         self._objs: dict = objs
         self.name = name
         self.objs: list[py.GameObj] = []
+        self._obj_names: dict[int, str] = {}
         self.grid = Grid(self.screen, 16, Project.project["window"]["bg_color"])
 
         #mouse stuff
@@ -53,9 +54,12 @@ class VisualPannel:
         self.selecObj = SelectedObj()
 
     def gen(self):
+        selected_name = self.selecObj.name if self.selecObj.selected else None
+        self.selecObj = SelectedObj()
         #print(self._objs)
         py.Game.clear_all_objs()
         self.objs.clear()
+        self._obj_names.clear()
         builds = os.listdir(Project.path+"scenes/") + os.listdir(Project.path+"objects/")
         for k, v in self._objs.items():
             line: str = Project.scenes[self.name]["code"][v[1]-1]
@@ -74,8 +78,25 @@ class VisualPannel:
                 obj = run_construct(cls, construct)
             if obj is not None: 
                 self.objs.append(obj)
+                self._obj_names[id(obj)] = name
                 py.Game.objects.append(obj)
         py.Game._UpRenQ_()
+        if selected_name is not None:
+            for obj in self.objs:
+                if self._obj_names[id(obj)] == selected_name:
+                    mouse_pos = self.display.local_mouse_pos()
+                    mpos = Vector2D(
+                        mouse_pos.x / self.zoom + self.cam.x,
+                        mouse_pos.y / self.zoom + self.cam.y,
+                    )
+                    self.selecObj = SelectedObj(
+                        obj,
+                        self._has_position(obj),
+                        self._get_dimensions(obj),
+                        mpos,
+                        selected_name,
+                    )
+                    break
             
 
     def handle_dragging(self):
@@ -113,19 +134,19 @@ class VisualPannel:
                 self.cam.x += mouse_pos.x / old_zoom - mouse_pos.x / self.zoom
                 self.cam.y += mouse_pos.y / old_zoom - mouse_pos.y / self.zoom
 
-    def update(self):
-        if Project.RLD_VIS:
-            Project.RLD_VIS = False
-            self.gen()
+    def update(self) -> bool:
         self.handle_object_selection()
         mouse_pos = self.display.local_mouse_pos()
         mpos = Vector2D(
             mouse_pos.x / self.zoom + self.cam.x,
             mouse_pos.y / self.zoom + self.cam.y,
         )
-        self.selecObj.update(mpos)
+        position_changed = False
+        if self.selecObj.update(mpos):
+            position_changed = self._write_selected_position()
         self.handle_dragging()
         self.handle_zoom()
+        return position_changed
 
     def render(self, screen):
         #self.display.clear()
@@ -154,9 +175,43 @@ class VisualPannel:
                 rect = pygame.Rect(obj.pos.to_int(), dim)
                 if not rect.collidepoint(mpos.x, mpos.y): continue
 
-                self.selecObj = SelectedObj(obj, args, dim, mpos)
+                name = self._obj_names.get(id(obj))
+                if name is None: continue
+                self.selecObj = SelectedObj(obj, args, dim, mpos, name)
                 return
         self.selecObj = SelectedObj()  # Deselect if no object was clicked
+
+    def _write_selected_position(self) -> bool:
+        selected = self.selecObj
+        if not selected.selected or selected.name is None:
+            return False
+        obj_data = self._objs.get(selected.name)
+        if obj_data is None:
+            print(f"[VisualScenePannel] - ERROR: no scene entry found for {selected.name}")
+            return False
+
+        code = Project.scenes[self.name]["code"]
+        line_index = obj_data[1] - 1
+        try:
+            updated_line = update_constructor_position(
+                code[line_index],
+                selected.name,
+                obj_data[0],
+                selected.obj,
+                selected.posData,
+                Project,
+            )
+        except (SyntaxError, TypeError, ValueError) as error:
+            print(
+                f"[VisualScenePannel] - ERROR: could not update position for "
+                f"{selected.name}: {error}"
+            )
+            return False
+
+        if updated_line != code[line_index]:
+            code[line_index] = updated_line
+            Project.scenes[self.name]["changed"] = True
+        return True
         
 
     def _has_position(self, obj) -> list[tuple[str, str]]:
@@ -220,6 +275,8 @@ class VisualPannel:
                         width, height = int(attr_value.width), int(attr_value.height)
                     elif isinstance(attr_value, (py.Rect)):
                         width, height = int(attr_value.dim.x), int(attr_value.dim.y)
+                    elif isinstance(attr_value, (int, float)):
+                        width = height = int(attr_value)*2  # Assuming radius, so diameter is twice the radius
                 
 
         return (width, height)
@@ -242,23 +299,41 @@ class Grid:
             pygame.draw.line(self.screen, color, (0, y), (w, y))
 
 class SelectedObj:
-    def __init__(self, obj: py.GameObj = None, posData: list[tuple[str, str]] = [], dimData: tuple[int, int] = (0, 0), mpos: Vector2D = Vector2D(0, 0)):
+    def __init__(
+        self,
+        obj: py.GameObj = None,
+        posData: list[tuple[str, str]] = [],
+        dimData: tuple[int, int] = (0, 0),
+        mpos: Vector2D = Vector2D(0, 0),
+        name: str = None,
+    ):
         self.obj = obj
         self.selected = obj is not None
         self.posData = posData
         self.dimData = dimData
+        self.name = name
         self.startMouse = mpos
+        self.dragged = False
         self.rect = None
         if self.selected:
             self.rect = pygame.Rect((self.obj.pos.x-3, self.obj.pos.y-3), (self.dimData[0]+6, self.dimData[1]+6))
 
-    def update(self, mpos: Vector2D):
-        if not self.selected: return
+    def update(self, mpos: Vector2D) -> bool:
+        if not self.selected: return False
         if Net.mouse_down:
             delta = mpos - self.startMouse
             self.startMouse = mpos
-            self.obj.pos += delta
-            self.rect.move_ip(delta.x, delta.y)
+            if delta.x != 0 or delta.y != 0:
+                self.obj.pos += delta
+                self.rect.move_ip(delta.x, delta.y)
+                self.dragged = True
+        elif self.dragged:
+            self.startMouse = mpos
+            self.dragged = False
+            return True
+        else:
+            self.startMouse = mpos
+        return False
 
     def render(self, screen: pygame.Surface):
         if not self.selected: return

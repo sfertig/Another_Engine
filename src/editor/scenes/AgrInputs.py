@@ -68,8 +68,8 @@ class VectorInput(Input):
         if not self.show: return
         #set value
         self.value = [
-            str(format_int(self.value.split(",")[0].split("(")[1])),
-            str(format_int(self.value.split(",")[1]))
+            format_float(self.value.split(",")[0].split("(")[1]),
+            format_float(self.value.split(",")[1])
         ]
         self.x = self.pan.add_object(TextInput(btn(0, 0, self.width//2-5, self.pan.dim.y, "black", self.value[0], "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
         self.y = self.pan.add_object(TextInput(btn(self.width//2+5, 0, self.width//2-5, self.pan.dim.y, "black", self.value[1], "white", self.height-5, "white", -1, 2, True, sub=self.pan.sub)))
@@ -82,8 +82,8 @@ class VectorInput(Input):
         self.x.update()
         self.y.update()
         self.value = [
-            str(format_int(self.x.btn.text.text)),
-            str(format_int(self.y.btn.text.text))
+            format_float(self.x.btn.text.text),
+            format_float(self.y.btn.text.text)
         ]
         self.x.btn.text.set_text(self.value[0])
         self.y.btn.text.set_text(self.value[1])
@@ -212,6 +212,19 @@ def is_type(text: str, target_type: type) -> bool:
 def format_int(text: str) -> str:
     digits = "".join(char for char in text if char.isdigit() or char=="-")
     return digits.lstrip("0") or "0"
+
+
+def format_float(text: str) -> str:
+    text = text.strip()
+    sign = "-" if text.startswith("-") else ""
+    number = "".join(char for char in text.lstrip("-") if char.isdigit() or char == ".")
+    if "." in number:
+        whole, fraction = number.split(".", 1)
+        whole = whole.lstrip("0") or "0"
+        fraction = fraction.replace(".", "")
+        return f"{sign}{whole}.{fraction}"
+    return sign + (number.lstrip("0") or "0")
+
 
 Types: dict[str, any] = {
     "int": IntInput,

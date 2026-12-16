@@ -28,6 +28,14 @@ class ObjectsPannel:
 
 
     def gen(self, _objs):
+        selected_name = (
+            self.last.name
+            if self.prop is not None and self.last is not None
+            else None
+        )
+        if self.prop is not None:
+            self.pan.remove_object(self.prop)
+            self.prop = None
         self.pan.remove_object(self.create)
         self.creating = False
         self.create: NewObj = None
@@ -39,6 +47,24 @@ class ObjectsPannel:
             self.objs.append(self.pan.add_object(PanObj(y, k, v[0], self.pan, v[1])))
             y+=self.objs[-1].btn.dim.y+5
         self._objs = _objs
+        self.last = None
+        if selected_name is not None:
+            for obj in self.objs:
+                if obj.name == selected_name:
+                    self.last = obj
+                    obj.btn.pressed = True
+                    self.prop = self.pan.add_object(
+                        Properties(
+                            self.w,
+                            self.name,
+                            obj.name,
+                            obj._type,
+                            obj.num,
+                            self.P_pan,
+                            Project,
+                        )
+                    )
+                    break
 
     def set_new_obj(self, name):
         if name in self._objs: return #name already used
@@ -65,6 +91,7 @@ class ObjectsPannel:
         if not i:
             self.pan.remove_object(self.prop)
             self.prop = None
+            self.last = None
         elif self.prop is not None: self.prop.update()
 
         if self.creating and self.create: 
