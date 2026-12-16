@@ -36,10 +36,11 @@ class VisualPannel:
         #test objs
         py.Game.init(Project.project["window"]["width"], Project.project["window"]["height"], "none", _no_dir=True, _screenCam=False)
         self.screen = py.Game.screen
+        py.Game.ui_screen = self.screen
         self._objs: dict = objs
         self.name = name
         self.objs: list[py.GameObj] = []
-        self.grid = Grid(self.screen, 16)
+        self.grid = Grid(self.screen, 16, Project.project["window"]["bg_color"])
 
         #mouse stuff
         self.click_pos = Vector2D(0, 0)
@@ -49,7 +50,7 @@ class VisualPannel:
         self.DefaultZoom = self.zoom
 
         #obj selection / cool stuff!
-        self.selected_obj = None
+        self.selecObj = SelectedObj()
 
     def gen(self):
         #print(self._objs)
@@ -83,6 +84,7 @@ class VisualPannel:
             self.down = False
             self.zoom = self.DefaultZoom
             return
+        if self.selecObj.selected: return  # Don't allow dragging if an object is selected
         mouse_down = pygame.mouse.get_pressed()[0]
         curr_pos = self.display.local_mouse_pos()
         if self.down and not mouse_down:
@@ -115,40 +117,47 @@ class VisualPannel:
         if Project.RLD_VIS:
             Project.RLD_VIS = False
             self.gen()
-        self.debug_obj_clicked()
+        self.handle_object_selection()
+        mouse_pos = self.display.local_mouse_pos()
+        mpos = Vector2D(
+            mouse_pos.x / self.zoom + self.cam.x,
+            mouse_pos.y / self.zoom + self.cam.y,
+        )
+        self.selecObj.update(mpos)
         self.handle_dragging()
         self.handle_zoom()
 
     def render(self, screen):
         #self.display.clear()
         self.screen.blit(self.grid.screen, (0, 0))
-        py.Game.ui_screen.fill((0, 0, 0, 0))
         self.display.clear()
         for obj in py.Game.render_queue:
             obj.render(self.screen)
+        self.selecObj.render(self.screen)
         offset = (-round(self.cam.x * self.zoom), -round(self.cam.y * self.zoom))
-        #pygame.draw.circle(self.screen, "yellow", (self.display.local_mouse_pos()-self.cam).to_int(), 5) #test
         self.display.screen.blit(pygame.transform.scale_by(self.screen, self.zoom), offset)
-        self.display.screen.blit(pygame.transform.scale_by(py.Game.ui_screen, self.zoom), offset)
         self.display.render()
 
     #region obj stuff
-    def debug_obj_clicked(self):
-        if not Net.click: return
+    def handle_object_selection(self):
+        if not pygame.mouse.get_just_pressed()[0]: return
         mouse_pos = self.display.local_mouse_pos()
         mpos = Vector2D(
             mouse_pos.x / self.zoom + self.cam.x,
             mouse_pos.y / self.zoom + self.cam.y,
         )
-        print(mpos.to_int())
         for obj in reversed(py.Game.render_queue):
             obj: py.GameObj
             args = self._has_position(obj)
             dim = self._get_dimensions(obj)
             if len(args) > 0 and obj.visible and dim != (0, 0):
                 rect = pygame.Rect(obj.pos.to_int(), dim)
-                if rect.collidepoint(mpos.x, mpos.y):
-                    print(f"Object has position args {args} and dimensions {dim}")
+                if not rect.collidepoint(mpos.x, mpos.y): continue
+
+                self.selecObj = SelectedObj(obj, args, dim, mpos)
+                return
+        self.selecObj = SelectedObj()  # Deselect if no object was clicked
+        
 
     def _has_position(self, obj) -> list[tuple[str, str]]:
         # Grab only __init__ (or fallback to the whole class if __init__ isn't defined)
@@ -216,7 +225,6 @@ class VisualPannel:
         return (width, height)
 
 
-
 class Grid:
     def __init__(self, screen: pygame.Surface, size: int = 16, bg="blue"):
         self.size = size
@@ -232,4 +240,27 @@ class Grid:
         # Horizontal lines
         for y in range(0, h, self.size):
             pygame.draw.line(self.screen, color, (0, y), (w, y))
+
+class SelectedObj:
+    def __init__(self, obj: py.GameObj = None, posData: list[tuple[str, str]] = [], dimData: tuple[int, int] = (0, 0), mpos: Vector2D = Vector2D(0, 0)):
+        self.obj = obj
+        self.selected = obj is not None
+        self.posData = posData
+        self.dimData = dimData
+        self.startMouse = mpos
+        self.rect = None
+        if self.selected:
+            self.rect = pygame.Rect((self.obj.pos.x-3, self.obj.pos.y-3), (self.dimData[0]+6, self.dimData[1]+6))
+
+    def update(self, mpos: Vector2D):
+        if not self.selected: return
+        if Net.mouse_down:
+            delta = mpos - self.startMouse
+            self.startMouse = mpos
+            self.obj.pos += delta
+            self.rect.move_ip(delta.x, delta.y)
+
+    def render(self, screen: pygame.Surface):
+        if not self.selected: return
+        pygame.draw.rect(screen, [227, 196, 57], self.rect, 1)
 
